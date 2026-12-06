@@ -1,0 +1,7 @@
+{
+    "samples_checked": 6000,
+    "max_absolute_logit_difference": 4.76837158203125e-07,
+    "mean_probability_difference": 7.809449975582083e-09,
+    "class_agreement": 1.0,
+    "validation_passed": true
+}
