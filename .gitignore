@@ -33,3 +33,23 @@ logs/
 # DVC 
 !data/raw/*.dvc
 !data/raw/.gitignore
+
+# Terraform working directories
+**/.terraform/*
+
+# Terraform state may contain secrets
+*.tfstate
+*.tfstate.*
+
+# Real environment variables and backend credentials
+*.tfvars
+!*.tfvars.example
+backend.hcl
+
+# Terraform crash and override files
+crash.log
+crash.*.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
