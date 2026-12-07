@@ -1,0 +1,103 @@
+name: Deploy to Kubernetes
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Target environment
+        required: true
+        type: choice
+        options:
+          - staging
+          - production
+        default: staging
+      version:
+        description: Container image version
+        required: true
+        default: "v1.0.0"
+
+permissions:
+  contents: read
+  packages: read
+
+concurrency:
+  group: deploy-${{ inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    name: Validate Kubernetes manifests
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Render manifests
+        run: |
+          kubectl kustomize deployment/kubernetes/base > rendered.yaml
+
+      - name: Validate Kubernetes schemas
+        run: |
+          docker run --rm -i \
+            ghcr.io/yannh/kubeconform:v0.6.7 \
+            -strict \
+            -summary \
+            < rendered.yaml
+
+  deploy:
+    name: Deploy to ${{ inputs.environment }}
+    needs: validate
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure kubectl
+        shell: bash
+        env:
+          KUBE_CONFIG: ${{ secrets.KUBE_CONFIG }}
+        run: |
+          if [ -z "$KUBE_CONFIG" ]; then
+            echo "KUBE_CONFIG secret is not configured"
+            exit 1
+          fi
+
+          mkdir -p "$HOME/.kube"
+          echo "$KUBE_CONFIG" | base64 --decode > "$HOME/.kube/config"
+          chmod 600 "$HOME/.kube/config"
+          kubectl cluster-info
+
+      - name: Render release images
+        shell: bash
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          kubectl kustomize deployment/kubernetes/base \
+            | sed "s|image: credit-scoring-backend:local|image: ghcr.io/olga1252/credit-scoring-backend:${VERSION}|" \
+            | sed "s|image: credit-scoring-frontend:local|image: ghcr.io/olga1252/credit-scoring-frontend:${VERSION}|" \
+            > rendered-release.yaml
+
+      - name: Apply manifests
+        run: kubectl apply -f rendered-release.yaml
+
+      - name: Wait for backend rollout
+        run: |
+          kubectl rollout status \
+            deployment/backend \
+            --namespace credit-scoring \
+            --timeout 5m
+
+      - name: Wait for frontend rollout
+        run: |
+          kubectl rollout status \
+            deployment/frontend \
+            --namespace credit-scoring \
+            --timeout 5m
+
+      - name: Show deployed resources
+        run: |
+          kubectl get deployments,pods,services,ingress,hpa \
+            --namespace credit-scoring

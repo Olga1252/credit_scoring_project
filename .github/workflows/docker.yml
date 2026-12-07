@@ -1,0 +1,106 @@
+name: Docker
+
+on:
+  push:
+    branches:
+      - main
+      - "feature/**"
+    paths:
+      - "src/**"
+      - "frontend/**"
+      - "deployment/**"
+      - "requirements-api.txt"
+      - ".github/workflows/docker.yml"
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "src/**"
+      - "frontend/**"
+      - "deployment/**"
+      - "requirements-api.txt"
+      - ".github/workflows/docker.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docker-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-smoke-test:
+    name: Build and smoke test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build backend image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deployment/docker/Dockerfile.backend
+          push: false
+          load: true
+          tags: credit-scoring-backend:ci
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,mode=max,scope=backend
+
+      - name: Build frontend image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deployment/docker/Dockerfile.frontend
+          push: false
+          load: true
+          tags: credit-scoring-frontend:ci
+          cache-from: type=gha,scope=frontend
+          cache-to: type=gha,mode=max,scope=frontend
+
+      - name: Start application
+        run: |
+          docker network create credit-scoring-ci
+          docker run -d \
+            --name backend \
+            --network credit-scoring-ci \
+            credit-scoring-backend:ci
+          docker run -d \
+            --name frontend \
+            --network credit-scoring-ci \
+            -p 8080:80 \
+            credit-scoring-frontend:ci
+
+      - name: Check application readiness
+        run: |
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:8080/api/ready; then
+              echo
+              echo "Application is ready"
+              exit 0
+            fi
+
+            echo "Waiting for application: ${attempt}/30"
+            sleep 2
+          done
+
+          echo "Application did not become ready"
+          exit 1
+
+      - name: Show container logs on failure
+        if: failure()
+        run: |
+          docker logs backend || true
+          docker logs frontend || true
+
+      - name: Clean up containers
+        if: always()
+        run: |
+          docker rm -f frontend backend || true
+          docker network rm credit-scoring-ci || true

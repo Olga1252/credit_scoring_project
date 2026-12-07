@@ -1,105 +1,59 @@
 # syntax=docker/dockerfile:1.7
 
-ARG PYTHON_VERSION=3.12
+FROM python:3.12-slim AS wheels
 
-FROM python:${PYTHON_VERSION}-slim AS wheels
+ENV PIP_DISABLE_PIP_VERSION_CHECK=1
 
 WORKDIR /build
 
-ENV PIP_DISABLE_PIP_VERSION_CHECK=1
-ENV PIP_NO_CACHE_DIR=1
-
 COPY requirements-api.txt .
 
-RUN python -m pip wheel \
+RUN --mount=type=cache,target=/root/.cache/pip \
+    python -m pip wheel \
     --wheel-dir /wheels \
     --requirement requirements-api.txt
 
 
-FROM python:${PYTHON_VERSION}-slim AS artifacts
+FROM python:3.12-slim AS runtime
 
-ARG DVC_PULL=false
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    MODEL_DIR=/app/models/trained \
+    ORT_INTRA_OP_THREADS=2
 
-WORKDIR /source
-
-ENV DVC_NO_ANALYTICS=true
-ENV PIP_DISABLE_PIP_VERSION_CHECK=1
-
-RUN python -m pip install \
-    --no-cache-dir \
-    "dvc[s3]==3.67.1"
-
-COPY .dvc/ .dvc/
-COPY dvc.yaml dvc.lock ./
-
-RUN --mount=type=bind,source=.,target=/context,ro \
-    mkdir -p models/trained && \
-    if [ -d /context/models/trained ]; then \
-        cp -r /context/models/trained/. models/trained/; \
-    fi && \
-    if [ "${DVC_PULL}" = "true" ]; then \
-        dvc pull \
-          models/trained/credit_scoring_nn.onnx \
-          models/trained/nn_preprocessor.joblib \
-          models/trained/nn_metadata.json; \
-    fi && \
-    test -f models/trained/credit_scoring_nn.onnx && \
-    test -f models/trained/nn_preprocessor.joblib && \
-    test -f models/trained/nn_metadata.json
-
-
-FROM python:${PYTHON_VERSION}-slim AS runtime
+RUN groupadd --system --gid 10001 appgroup \
+    && useradd \
+        --system \
+        --uid 10001 \
+        --gid appgroup \
+        --home-dir /app \
+        appuser
 
 WORKDIR /app
 
-ENV PYTHONDONTWRITEBYTECODE=1
-ENV PYTHONUNBUFFERED=1
-ENV MODEL_DIR=/app/models/trained
-ENV ORT_INTRA_OP_NUM_THREADS=2
-
-RUN groupadd --system appgroup && \
-    useradd \
-      --system \
-      --gid appgroup \
-      --create-home \
-      appuser
-
-COPY --from=wheels /wheels /wheels
 COPY requirements-api.txt .
+COPY --from=wheels /wheels /wheels
 
 RUN python -m pip install \
-      --no-cache-dir \
-      --no-index \
-      --find-links=/wheels \
-      --requirement requirements-api.txt && \
-    rm -rf /wheels requirements-api.txt
+        --no-index \
+        --find-links=/wheels \
+        --requirement requirements-api.txt \
+    && rm -rf /wheels
 
-COPY src/ ./src/
+COPY src ./src
+COPY deployment/model ./models/trained
 
-COPY --from=artifacts \
-    /source/models/trained/credit_scoring_nn.onnx \
-    ./models/trained/credit_scoring_nn.onnx
-
-COPY --from=artifacts \
-    /source/models/trained/nn_preprocessor.joblib \
-    ./models/trained/nn_preprocessor.joblib
-
-COPY --from=artifacts \
-    /source/models/trained/nn_metadata.json \
-    ./models/trained/nn_metadata.json
-
-RUN chown -R appuser:appgroup /app
+RUN test -s /app/models/trained/credit_scoring_nn.onnx \
+    && test -s /app/models/trained/nn_preprocessor.joblib \
+    && test -s /app/models/trained/nn_metadata.json \
+    && chown -R appuser:appgroup /app
 
 USER appuser
 
 EXPOSE 8000
 
-HEALTHCHECK \
-    --interval=30s \
-    --timeout=5s \
-    --start-period=20s \
-    --retries=3 \
-    CMD python -c \
-    "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+    CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)" || exit 1
 
 CMD ["python", "-m", "uvicorn", "src.api.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1"]
