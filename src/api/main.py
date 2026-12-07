@@ -1,45 +1,82 @@
+import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-import joblib
-import pandas as pd
 from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
 
+from src.api.model_service import ONNXModelService
 from src.api.schemas import ClientFeatures
-from src.features.build_features import feature_engineering
+
+
+def create_model_service() -> ONNXModelService:
+    project_root = Path(__file__).resolve().parents[2]
+
+    model_dir = Path(
+        os.getenv(
+            "MODEL_DIR",
+            str(project_root / "models" / "trained"),
+        )
+    )
+
+    return ONNXModelService(
+        model_path=model_dir / "credit_scoring_nn.onnx",
+        preprocessor_path=(model_dir / "nn_preprocessor.joblib"),
+        metadata_path=model_dir / "nn_metadata.json",
+    )
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    project_root = Path(__file__).resolve().parents[2]
-    model_path = project_root / "models" / "trained" / "model.joblib"
-
-    app.state.model = joblib.load(model_path)
+    app.state.model_service = create_model_service()
     yield
-    del app.state.model
+    del app.state.model_service
 
 
 app = FastAPI(
-    title="Credit Scoring API",
+    title="Credit Scoring ONNX API",
+    version="1.0.0",
+    description=("Production API for credit default probability " "prediction."),
     lifespan=lifespan,
+)
+
+cors_origins = [
+    origin.strip()
+    for origin in os.getenv(
+        "CORS_ALLOW_ORIGINS",
+        "http://localhost:8080",
+    ).split(",")
+    if origin.strip()
+]
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=cors_origins,
+    allow_credentials=False,
+    allow_methods=["GET", "POST"],
+    allow_headers=["Content-Type"],
 )
 
 
 @app.get("/health")
-def health():
-    return {"status": "ok"}
+def health() -> dict[str, str]:
+    return {
+        "status": "ok",
+        "service": "credit-scoring-api",
+    }
+
+
+@app.get("/ready")
+def ready(request: Request):
+    model_service = request.app.state.model_service
+    return model_service.health()
 
 
 @app.post("/predict")
-def predict(client: ClientFeatures, request: Request):
-    data = pd.DataFrame([client.model_dump()])
-    features = feature_engineering(data)
+def predict(
+    client: ClientFeatures,
+    request: Request,
+):
+    model_service = request.app.state.model_service
 
-    model = request.app.state.model
-    predicted_class = int(model.predict(features)[0])
-    probability = float(model.predict_proba(features)[0, 1])
-
-    return {
-        "predicted_class": predicted_class,
-        "default_probability": probability,
-    }
+    return model_service.predict(client.model_dump())

@@ -52,3 +52,103 @@ stages:
       hash: md5
       md5: 8554c7180d24e40bde33585b9e948510
       size: 7130
+  train_nn:
+    cmd: python -m src.models.train_nn
+    deps:
+    - path: data/processed/test_data.csv
+      hash: md5
+      md5: d85e903826c87070c62f9b1d9d483a7b
+      size: 735859
+    - path: data/processed/train_data.csv
+      hash: md5
+      md5: 36a4df267353d394206f4a3555d8c25f
+      size: 2941568
+    - path: src/features/build_features.py
+      hash: md5
+      md5: eeae82a5a0efe4c471fdccee10625803
+      size: 705
+    - path: src/models/neural_network.py
+      hash: md5
+      md5: 833304053f4de9c6671350cd0dc09928
+      size: 656
+    - path: src/models/train_nn.py
+      hash: md5
+      md5: 2bafe9360858cf957446776cfcc9f967
+      size: 7993
+    outs:
+    - path: models/trained/nn_model.pt
+      hash: md5
+      md5: e6f270bff6da0eb16b3f64f7bec21130
+      size: 19873
+    - path: models/trained/nn_preprocessor.joblib
+      hash: md5
+      md5: f9f8c1ed707c60daf9e14f3d72d793c3
+      size: 1855
+  export_onnx:
+    cmd: python -m src.models.export_onnx
+    deps:
+    - path: models/trained/nn_model.pt
+      hash: md5
+      md5: e6f270bff6da0eb16b3f64f7bec21130
+      size: 19873
+    - path: src/models/export_onnx.py
+      hash: md5
+      md5: 5a4b1af689123a32e1b52668175a6928
+      size: 1566
+    - path: src/models/neural_network.py
+      hash: md5
+      md5: 833304053f4de9c6671350cd0dc09928
+      size: 656
+    outs:
+    - path: models/trained/credit_scoring_nn.onnx
+      hash: md5
+      md5: 5bc75bc28f30724be561ac08e2d239b3
+      size: 17291
+  export_metadata:
+    cmd: python -m src.models.export_metadata
+    deps:
+    - path: models/trained/nn_model.pt
+      hash: md5
+      md5: e6f270bff6da0eb16b3f64f7bec21130
+      size: 19873
+    - path: src/models/export_metadata.py
+      hash: md5
+      md5: 3a8d6b46cf3019a5a9e52f84311a3f13
+      size: 1253
+    outs:
+    - path: models/trained/nn_metadata.json
+      hash: md5
+      md5: fbd84f15efb22134166a6d73bda06694
+      size: 818
+  quantize_onnx:
+    cmd: python -m src.models.quantize_onnx
+    deps:
+    - path: data/processed/test_data.csv
+      hash: md5
+      md5: d85e903826c87070c62f9b1d9d483a7b
+      size: 735859
+    - path: models/trained/credit_scoring_nn.onnx
+      hash: md5
+      md5: 5bc75bc28f30724be561ac08e2d239b3
+      size: 17291
+    - path: models/trained/nn_model.pt
+      hash: md5
+      md5: e6f270bff6da0eb16b3f64f7bec21130
+      size: 19873
+    - path: models/trained/nn_preprocessor.joblib
+      hash: md5
+      md5: f9f8c1ed707c60daf9e14f3d72d793c3
+      size: 1855
+    - path: src/features/build_features.py
+      hash: md5
+      md5: eeae82a5a0efe4c471fdccee10625803
+      size: 705
+    - path: src/models/quantize_onnx.py
+      hash: md5
+      md5: cebb9fe7177b5f99c9ba468551baffe9
+      size: 5207
+    outs:
+    - path: models/trained/credit_scoring_nn_int8.onnx
+      hash: md5
+      md5: 46eab35095c475eae4a64c38932b8b15
+      size: 9971

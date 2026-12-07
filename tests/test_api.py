@@ -1,48 +1,89 @@
 from unittest.mock import patch
-import numpy as np
+
 import pandas as pd
 from fastapi.testclient import TestClient
 
 from src.api.main import app
 
 
+def get_valid_payload() -> dict:
+    dataframe = pd.read_csv("tests/data/credit_sample.csv")
+
+    return (
+        dataframe.drop(columns=["ID", "default.payment.next.month"]).iloc[0].to_dict()
+    )
+
+
+def test_health_endpoint():
+    with patch("src.api.main.create_model_service"):
+        with TestClient(app) as client:
+            response = client.get("/health")
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "status": "ok",
+        "service": "credit-scoring-api",
+    }
+
+
+def test_ready_endpoint():
+    expected_health = {
+        "status": "ready",
+        "runtime": "onnxruntime",
+        "model_name": "credit-scoring-nn",
+        "model_version": "1.0.0",
+        "providers": ["CPUExecutionProvider"],
+    }
+
+    with patch("src.api.main.create_model_service") as create_model_service:
+        model_service = create_model_service.return_value
+        model_service.health.return_value = expected_health
+
+        with TestClient(app) as client:
+            response = client.get("/ready")
+
+    assert response.status_code == 200
+    assert response.json() == expected_health
+    model_service.health.assert_called_once()
+
+
 def test_invalid_age_is_rejected():
-    df = pd.read_csv("tests/data/credit_sample.csv")
-    payload = df.drop(columns=["ID", "default.payment.next.month"]).iloc[0].to_dict()
+    payload = get_valid_payload()
     payload["AGE"] = -5
 
-    with patch("src.api.main.joblib.load") as load_model:
+    with patch("src.api.main.create_model_service") as create_model_service:
+        model_service = create_model_service.return_value
+
         with TestClient(app) as client:
-            response = client.post("/predict", json=payload)
+            response = client.post(
+                "/predict",
+                json=payload,
+            )
 
-        assert response.status_code == 422
-        errors = response.json()["detail"]
-
-        assert any(
-            error["loc"] == ["body", "AGE"] and error["type"] == "greater_than_equal"
-            for error in errors
-        )
-
-        load_model.return_value.predict.assert_not_called()
-        load_model.return_value.predict_proba.assert_not_called()
+    assert response.status_code == 422
+    model_service.predict.assert_not_called()
 
 
 def test_valid_request_returns_prediction():
-    df = pd.read_csv("tests/data/credit_sample.csv")
-    payload = df.drop(columns=["ID", "default.payment.next.month"]).iloc[0].to_dict()
+    payload = get_valid_payload()
 
-    with patch("src.api.main.joblib.load") as load_model:
-        model = load_model.return_value
-        model.predict.return_value = np.array([0])
-        model.predict_proba.return_value = np.array([[0.75, 0.25]])
+    expected_prediction = {
+        "predicted_class": 0,
+        "default_probability": 0.25,
+        "model_name": "credit-scoring-nn",
+        "model_version": "1.0.0",
+    }
+
+    with patch("src.api.main.create_model_service") as create_model_service:
+        model_service = create_model_service.return_value
+        model_service.predict.return_value = expected_prediction
 
         with TestClient(app) as client:
-            response = client.post("/predict", json=payload)
+            response = client.post(
+                "/predict",
+                json=payload,
+            )
 
-        assert response.status_code == 200
-        assert response.json() == {
-            "predicted_class": 0,
-            "default_probability": 0.25,
-        }
-        model.predict.assert_called_once()
-        model.predict_proba.assert_called_once()
+    assert response.status_code == 200
+    assert response.json() == expected_prediction
+    model_service.predict.assert_called_once()

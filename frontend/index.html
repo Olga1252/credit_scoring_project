@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Credit Scoring</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <main class="container">
+    <section class="card">
+      <p class="eyebrow">MLOps Credit Scoring</p>
+      <h1>Оценка вероятности дефолта</h1>
+      <p class="description">
+        Введите характеристики клиента в формате JSON и отправьте их
+        в ONNX-модель.
+      </p>
+
+      <div class="status-row">
+        <span>Состояние API:</span>
+        <strong id="api-status" class="status pending">проверка…</strong>
+      </div>
+
+      <label for="payload">Данные клиента</label>
+      <textarea id="payload" spellcheck="false"></textarea>
+
+      <button id="predict-button" type="button">
+        Рассчитать риск
+      </button>
+
+      <section id="result" class="result hidden" aria-live="polite">
+        <h2>Результат</h2>
+        <div class="probability" id="probability">—</div>
+        <p id="prediction-text"></p>
+        <small id="model-info"></small>
+      </section>
+
+      <p id="error-message" class="error hidden"></p>
+    </section>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>
