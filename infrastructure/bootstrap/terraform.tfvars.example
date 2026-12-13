@@ -1,0 +1,5 @@
+cloud_id  = "replace-with-cloud-id"
+folder_id = "replace-with-folder-id"
+zone      = "ru-central1-a"
+
+state_bucket_name = "replace-with-unique-terraform-state-bucket"

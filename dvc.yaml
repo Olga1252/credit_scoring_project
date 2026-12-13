@@ -2,10 +2,10 @@ stages:
   prepare:
     cmd: python -m src.data.make_dataset
     deps:
-     - data/raw/UCI_Credit_Card.csv
-     - src/data/make_dataset.py
-     - src/data/validation.py 
-    outs: 
+      - data/raw/UCI_Credit_Card.csv
+      - src/data/make_dataset.py
+      - src/data/validation.py
+    outs:
       - data/processed/train_data.csv
       - data/processed/test_data.csv
 
@@ -19,3 +19,44 @@ stages:
       - src/models/train.py
     outs:
       - models/trained/model.joblib
+
+  train_nn:
+    cmd: python -m src.models.train_nn
+    deps:
+      - data/processed/train_data.csv
+      - data/processed/test_data.csv
+      - src/features/build_features.py
+      - src/models/neural_network.py
+      - src/models/train_nn.py
+    outs:
+      - models/trained/nn_model.pt
+      - models/trained/nn_preprocessor.joblib
+
+  export_onnx:
+    cmd: python -m src.models.export_onnx
+    deps:
+      - models/trained/nn_model.pt
+      - src/models/neural_network.py
+      - src/models/export_onnx.py
+    outs:
+      - models/trained/credit_scoring_nn.onnx
+
+  export_metadata:
+    cmd: python -m src.models.export_metadata
+    deps:
+      - models/trained/nn_model.pt
+      - src/models/export_metadata.py
+    outs:
+      - models/trained/nn_metadata.json
+
+  quantize_onnx:
+    cmd: python -m src.models.quantize_onnx
+    deps:
+      - data/processed/test_data.csv
+      - models/trained/credit_scoring_nn.onnx
+      - models/trained/nn_model.pt
+      - models/trained/nn_preprocessor.joblib
+      - src/features/build_features.py
+      - src/models/quantize_onnx.py
+    outs:
+      - models/trained/credit_scoring_nn_int8.onnx
