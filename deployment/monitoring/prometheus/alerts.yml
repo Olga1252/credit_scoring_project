@@ -1,0 +1,54 @@
+groups:
+  - name: credit-scoring-alerts
+    rules:
+      - alert: CreditScoringApiDown
+        expr: up{job="credit-scoring-api"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: Credit Scoring API is unavailable
+          description: Prometheus cannot collect metrics from the API.
+
+      - alert: CreditScoringModelNotReady
+        expr: credit_scoring_model_ready == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: Credit scoring model is not ready
+          description: The ONNX model cannot serve predictions.
+
+      - alert: CreditScoringHighErrorRate
+        expr: |
+          (
+            sum(rate(credit_scoring_http_requests_total{status=~"5.."}[5m]))
+            /
+            clamp_min(
+              sum(rate(credit_scoring_http_requests_total[5m])),
+              0.001
+            )
+          ) > 0.05
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: High API error rate
+          description: More than 5 percent of API requests return 5xx errors.
+
+      - alert: CreditScoringHighLatency
+        expr: |
+          histogram_quantile(
+            0.95,
+            sum by (le) (
+              rate(
+                credit_scoring_http_request_duration_seconds_bucket[5m]
+              )
+            )
+          ) > 1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: High API latency
+          description: The 95th percentile response time is above 1 second.

@@ -2,9 +2,15 @@ import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 
+from src.api.metrics import (
+    metrics_middleware,
+    metrics_response,
+    record_prediction,
+    set_model_ready,
+)
 from src.api.model_service import ONNXModelService
 from src.api.schemas import ClientFeatures
 
@@ -21,7 +27,7 @@ def create_model_service() -> ONNXModelService:
 
     return ONNXModelService(
         model_path=model_dir / "credit_scoring_nn.onnx",
-        preprocessor_path=(model_dir / "nn_preprocessor.joblib"),
+        preprocessor_path=model_dir / "nn_preprocessor.joblib",
         metadata_path=model_dir / "nn_metadata.json",
     )
 
@@ -29,14 +35,19 @@ def create_model_service() -> ONNXModelService:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     app.state.model_service = create_model_service()
-    yield
-    del app.state.model_service
+    set_model_ready(True)
+
+    try:
+        yield
+    finally:
+        set_model_ready(False)
+        del app.state.model_service
 
 
 app = FastAPI(
     title="Credit Scoring ONNX API",
     version="1.0.0",
-    description=("Production API for credit default probability " "prediction."),
+    description=("Production API for credit default probability prediction."),
     lifespan=lifespan,
 )
 
@@ -57,6 +68,8 @@ app.add_middleware(
     allow_headers=["Content-Type"],
 )
 
+app.middleware("http")(metrics_middleware)
+
 
 @app.get("/health")
 def health() -> dict[str, str]:
@@ -72,11 +85,19 @@ def ready(request: Request):
     return model_service.health()
 
 
+@app.get("/metrics", include_in_schema=False)
+def metrics() -> Response:
+    return metrics_response()
+
+
 @app.post("/predict")
 def predict(
     client: ClientFeatures,
     request: Request,
 ):
     model_service = request.app.state.model_service
+    result = model_service.predict(client.model_dump())
 
-    return model_service.predict(client.model_dump())
+    record_prediction(result)
+
+    return result
