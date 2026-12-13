@@ -56,3 +56,6 @@ override.tf.json
 # Monitoring local environment and generated reports
 .venv-monitoring/
 reports/monitoring/
+# Airflow local state
+.airflow/
+reports/retraining/
