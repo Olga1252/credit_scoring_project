@@ -11,24 +11,44 @@ from src.api.metrics import (
     record_prediction,
     set_model_ready,
 )
+from src.api.model_router import ABModelRouter
 from src.api.model_service import ONNXModelService
 from src.api.schemas import ClientFeatures
 
 
-def create_model_service() -> ONNXModelService:
+def create_model_service() -> ABModelRouter:
     project_root = Path(__file__).resolve().parents[2]
 
     model_dir = Path(
         os.getenv(
             "MODEL_DIR",
-            str(project_root / "models" / "trained"),
+            str(project_root / "deployment" / "model"),
         )
     )
 
-    return ONNXModelService(
+    model_a = ONNXModelService(
         model_path=model_dir / "credit_scoring_nn.onnx",
         preprocessor_path=model_dir / "nn_preprocessor.joblib",
         metadata_path=model_dir / "nn_metadata.json",
+    )
+
+    model_b = ONNXModelService(
+        model_path=model_dir / "credit_scoring_nn_int8.onnx",
+        preprocessor_path=model_dir / "nn_preprocessor.joblib",
+        metadata_path=model_dir / "nn_metadata_int8.json",
+    )
+
+    model_b_percentage = int(
+        os.getenv(
+            "MODEL_B_TRAFFIC_PERCENTAGE",
+            "10",
+        )
+    )
+
+    return ABModelRouter(
+        model_a=model_a,
+        model_b=model_b,
+        model_b_percentage=model_b_percentage,
     )
 
 
@@ -46,8 +66,8 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="Credit Scoring ONNX API",
-    version="1.0.0",
-    description=("Production API for credit default probability prediction."),
+    version="1.1.0",
+    description=("Production API with A/B testing for FP32 and INT8 models."),
     lifespan=lifespan,
 )
 
