@@ -26,7 +26,7 @@ REQUEST_DURATION = Histogram(
 PREDICTIONS_TOTAL = Counter(
     "credit_scoring_predictions_total",
     "Total number of model predictions.",
-    ["predicted_class"],
+    ["predicted_class", "model_version", "experiment_variant"],
 )
 
 DEFAULT_PROBABILITY = Histogram(
@@ -87,6 +87,8 @@ async def metrics_middleware(
 def record_prediction(result: dict) -> None:
     PREDICTIONS_TOTAL.labels(
         predicted_class=str(result["predicted_class"]),
+        model_version=str(result.get("model_version", "unknown")),
+        experiment_variant=str(result.get("experiment_variant", "unknown")),
     ).inc()
 
     DEFAULT_PROBABILITY.observe(float(result["default_probability"]))
