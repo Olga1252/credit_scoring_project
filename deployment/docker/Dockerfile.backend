@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.7
 
-FROM python:3.12-slim AS wheels
+FROM python:3.13-slim AS wheels
 
 ENV PIP_DISABLE_PIP_VERSION_CHECK=1
 
@@ -14,7 +14,7 @@ RUN --mount=type=cache,target=/root/.cache/pip \
     --requirement requirements-api.txt
 
 
-FROM python:3.12-slim AS runtime
+FROM python:3.13-slim AS runtime
 
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
