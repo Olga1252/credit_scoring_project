@@ -1,4 +1,4 @@
-﻿aiohappyeyeballs==2.7.1
+aiohappyeyeballs==2.7.1
 aiohttp==3.14.5
 aiohttp-retry==2.9.1
 aiosignal==1.4.0
@@ -193,5 +193,5 @@ waitress==3.0.2
 wcwidth==0.9.4
 Werkzeug==3.1.9
 yarl==1.25.1
-zc.lockfile==4.0
+zc.lockfile==4.1
 zipp==4.1.2
